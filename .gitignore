@@ -1,0 +1,14 @@
+/build/
+**/Binaries/
+**/Intermediate/
+**/Saved/
+**/DerivedDataCache/
+**/__pycache__/
+.vs/
+.vscode/
+*.sln
+*.suo
+*.pdb
+*.log
+.env
+.env.*
