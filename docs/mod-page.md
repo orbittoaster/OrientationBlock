@@ -6,9 +6,9 @@
 
 ![Orientation Block in action: an angled structure and the cube controls, including rotation, slope and millimetre offsets.](https://raw.githubusercontent.com/orbittoaster/OrientationBlock/main/docs/images/OrientationBlock-gameplay.png)
 
-![Concrete arches and circular openings built with rotated pieces.](https://raw.githubusercontent.com/orbittoaster/OrientationBlock/main/docs/images/OrientationBlock-arches.png)
+![A whole blueprint hologram aligned to a new orientation in Default build mode.](https://raw.githubusercontent.com/orbittoaster/OrientationBlock/main/docs/images/OrientationBlock-blueprint.png)
 
-![Detail of a curved concrete entrance and doorway.](https://raw.githubusercontent.com/orbittoaster/OrientationBlock/main/docs/images/OrientationBlock-doorway.png)
+**Whole-blueprint snapping:** place an entire build in a new orientation while preserving the arrangement of its parts.
 
 The cube establishes a local building orientation. Continue snapping supported pieces to the structure you have placed, using that orientation as the reference. The structure does not depend on keeping the cube after placement.
 
@@ -21,6 +21,10 @@ The cube establishes a local building orientation. Continue snapping supported p
 - **Continue an oriented build from placed pieces.** Supported foundation, wall and other attachment relationships follow the new local orientation.
 
 The supported placement paths include foundations, walls, beams and beam connectors, pillars, walkways, ladders, storage, ordinary floor-mounted machines, power poles, wall outlets and supported lights. Normal costs and connection requirements still apply.
+
+![Concrete arches and circular openings built with rotated pieces.](https://raw.githubusercontent.com/orbittoaster/OrientationBlock/main/docs/images/OrientationBlock-arches.png)
+
+![Detail of a curved concrete entrance and doorway.](https://raw.githubusercontent.com/orbittoaster/OrientationBlock/main/docs/images/OrientationBlock-doorway.png)
 
 ## Getting started
 
