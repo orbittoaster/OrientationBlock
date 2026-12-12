@@ -7,7 +7,7 @@
 // Called only for supported structural pairs; all computations use the support's full basis.
 namespace OrientationContinuation
 {
-    FVector NearestEdge(const FVector& LocalAim, const FVector2D& Half)
+    inline FVector NearestEdge(const FVector& LocalAim, const FVector2D& Half)
     {
         // Transform roundoff at a face centre/corner must not change the chosen edge.
         constexpr double Tolerance=1.e-6;
@@ -17,12 +17,12 @@ namespace OrientationContinuation
             ? FVector(X>=0?1:-1,0,0) : FVector(0,Y>=0?1:-1,0);
     }
 
-    double ExtentAlong(const FVector& Half, const FVector& Axis)
+    inline double ExtentAlong(const FVector& Half, const FVector& Axis)
     {
         return FVector::DotProduct(Half, Axis.GetAbs());
     }
 
-    bool FoundationEdgeDisabled(const AFGBuildableFoundation& Foundation, const FVector& Axis)
+    inline bool FoundationEdgeDisabled(const AFGBuildableFoundation& Foundation, const FVector& Axis)
     {
         const auto& Disabled = Foundation.mDisableSnapOn;
         return (Axis.X > 0 && Disabled.Front) || (Axis.X < 0 && Disabled.Back)
@@ -30,7 +30,7 @@ namespace OrientationContinuation
             || (Axis.Z > 0 && Disabled.Top) || (Axis.Z < 0 && Disabled.Bottom);
     }
 
-    bool ExtendFoundation(const AFGBuildableFoundation& Existing, const AFGBuildableFoundation& Next,
+    inline bool ExtendFoundation(const AFGBuildableFoundation& Existing, const AFGBuildableFoundation& Next,
         const FTransform& Basis, const FHitResult& Hit, float Heading, const FVector& Scale, FTransform& Out)
     {
         if (FMath::Abs(Next.mElevation) > 0.01 || Existing.mWidth <= 0 || Existing.mDepth <= 0
@@ -70,8 +70,45 @@ namespace OrientationContinuation
         return true;
     }
 
-    bool ExtendWall(const AFGBuildableWall& Existing, const AFGBuildableWall& Next,
-        const FTransform& Basis, const FHitResult& Hit, const FVector& Scale, FTransform& Out)
+    // A native neighbour can be returned in world-up space. Correct its position
+    // and rotation together; never accept a position match with an inverted up axis.
+    inline bool CorrectNativeFoundation(const AFGBuildableFoundation& Existing, const AFGBuildableFoundation& Next,
+        const FTransform& Basis, const FTransform& Native, const FHitResult& Hit, const FVector& Scale, FTransform& Out)
+    {
+        if (FMath::Abs(Existing.mElevation) > 0.01 || FMath::Abs(Next.mElevation) > 0.01)
+        {
+            return false;
+        }
+        const FVector NativeUp = Native.GetUnitAxis(EAxis::Z);
+        const bool AlreadyAligned = NativeUp.Equals(Basis.GetUnitAxis(EAxis::Z), 0.001);
+        if (!AlreadyAligned && !NativeUp.Equals(FVector::UpVector, 0.001))
+        {
+            return false;
+        }
+        const FTransform SourceFrame = AlreadyAligned ? Basis
+            : FTransform(FRotator(0, Basis.Rotator().Yaw, 0), Basis.GetLocation());
+        const FQuat Relative = (SourceFrame.GetRotation().Inverse() * Native.GetRotation()).GetNormalized();
+        const FVector Half = FVector(Next.mWidth, Next.mDepth, Next.mHeight) * Scale.GetAbs() * 0.5;
+        const FVector NextHalf = Relative.GetAxisX().GetAbs() * Half.X
+            + Relative.GetAxisY().GetAbs() * Half.Y + Relative.GetAxisZ().GetAbs() * Half.Z;
+        const FVector ExistingHalf = FVector(Existing.mWidth, Existing.mDepth, Existing.mHeight) * 0.5;
+        FVector Local;
+        if (!OrientationPlacementMath::NativeNeighbour(SourceFrame, Native.GetLocation(), ExistingHalf, NextHalf, Local))
+        {
+            return false;
+        }
+        // A world-up native solver may choose the wrong neighbour on a tilted support.
+        // Decode its rotation, but choose the anchor from the actual support-local hit.
+        if (!ExtendFoundation(Existing, Next, Basis, Hit, Relative.Rotator().Yaw, Scale, Out))
+        {
+            return false;
+        }
+        Out.SetRotation((Basis.GetRotation() * Relative).GetNormalized());
+        return true;
+    }
+
+    inline bool ExtendWall(const AFGBuildableWall& Existing, const AFGBuildableWall& Next,
+        const FTransform& Basis, const FHitResult& Hit, float Heading, const FVector& Scale, FTransform& Out)
     {
         if (FMath::Abs(Existing.mAngularDepth) > 0.01 || FMath::Abs(Next.mAngularDepth) > 0.01
             || Existing.mWidth <= 0 || Existing.mHeight <= 0 || Next.mWidth <= 0 || Next.mHeight <= 0)
@@ -93,11 +130,12 @@ namespace OrientationContinuation
         {
             Local.Y = (Side >= 0 ? 1 : -1) * (Existing.mWidth + Next.mWidth * FMath::Abs(Scale.Y)) * 0.5;
         }
-        Out = FTransform(Basis.GetRotation(), Basis.TransformPosition(Local), Scale);
+        const FQuat Facing = OrientationGeometry::HeadingRotation(FMath::RoundToInt(Heading / 180.0f) * 180);
+        Out = FTransform((Basis.GetRotation() * Facing).GetNormalized(), Basis.TransformPosition(Local), Scale);
         return true;
     }
 
-    bool SnapWallToFoundation(const AFGBuildableFoundation& Foundation, const AFGBuildableWall& Wall,
+    inline bool SnapWallToFoundation(const AFGBuildableFoundation& Foundation, const AFGBuildableWall& Wall,
         const FTransform& Basis, const FHitResult& Hit, float Heading, const FVector& Scale, FTransform& Out)
     {
         const FVector Half = FVector(Foundation.mWidth, Foundation.mDepth, Foundation.mHeight) * 0.5;

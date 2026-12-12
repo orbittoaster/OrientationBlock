@@ -6,7 +6,7 @@ class AFGBuildableHologram;
 class AFGBuildable;
 struct FOrientationBlockFace;
 
-// Shared orientation reference and placement lifecycle.
+// Local-frame placement and hologram lifecycle adapters.
 namespace OrientationPlacement
 {
     enum class EKind : uint8 { Unsupported, Foundation, Wall, Beam, Floor, WallAttachment, Machine, Socket };
@@ -32,10 +32,10 @@ namespace OrientationPlacement
     ORIENTATIONBLOCK_API bool Continuing(const AFGHologram* Hologram);
     ORIENTATIONBLOCK_API bool ResolveSupport(const FHitResult& Hit, FSupport& Out);
     ORIENTATIONBLOCK_API bool CanUseHit(const AFGHologram* Hologram, const FHitResult& Hit);
-    bool Snap(AFGBuildableHologram* Hologram, const FHitResult& Hit, bool NativeSnapped = false);
+    ORIENTATIONBLOCK_API bool Snap(AFGBuildableHologram* Hologram, const FHitResult& Hit, bool NativeSnapped = false);
     void PostPlacement(AFGBuildableHologram* Hologram, const FHitResult& Hit);
     bool Prepare(AFGBuildableHologram* Hologram);
     bool HasAttachment(const AFGHologram* Hologram);
     bool Nudge(AFGHologram* Hologram, const FVector& Input, const FHitResult& Hit, uint8& Result);
-    void Reset();
+    ORIENTATIONBLOCK_API void Reset();
 }

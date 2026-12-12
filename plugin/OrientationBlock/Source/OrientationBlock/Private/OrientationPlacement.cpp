@@ -206,6 +206,107 @@ bool HasAttachment(const AFGHologram* H)
     return A && A->IsValid() && A->BuildClass.Get()==H->GetBuildClass();
 }
 
+namespace
+{
+    // Native socket/beam results and the existing stacking rules retain priority.
+    bool SolveNativePlacement(AFGBuildableHologram* H, const FSupport& S, const FCapability& C,
+        const AFGBuildable* B, const FHitResult& Hit, const FVector& Normal, const FVector& Scale, FTransform& Desired)
+    {
+        bool Solved=false;
+        const FTransform Native=H->GetActorTransform();
+        Desired=Native;
+        if(C.Kind==EKind::Socket || C.Kind==EKind::Beam) Solved=true;
+        if(const auto* Existing=Cast<AFGBuildableFoundation>(S.Buildable)) {
+            if(const auto* Next=Cast<AFGBuildableFoundation>(B))
+                Solved=OrientationContinuation::CorrectNativeFoundation(*Existing,*Next,S.Transform,Native,Hit,Scale,Desired);
+        }
+        // Structural walls must choose their anchor from the hit, even after native success.
+        if(C.Kind==EKind::Wall) {
+            FTransform Aimed;
+            const FQuat Upright=FRotator(0,S.Transform.Rotator().Yaw,0).Quaternion();
+            const FQuat Source=Native.GetUnitAxis(EAxis::Z).Equals(FVector::UpVector,.001)
+                ? Upright : S.Transform.GetRotation();
+            const double Heading=(Source.Inverse()*Native.GetRotation()).Rotator().Yaw;
+            const auto* Next=Cast<AFGBuildableWall>(B);
+            if(const auto* Existing=Cast<AFGBuildableWall>(S.Buildable); Existing && Next)
+                Solved=OrientationContinuation::ExtendWall(*Existing,*Next,S.Transform,Hit,Heading,Scale,Aimed);
+            else if(const auto* Foundation=Cast<AFGBuildableFoundation>(S.Buildable); Foundation && Next) {
+                const FVector NativeLocal=Source.UnrotateVector(Native.GetLocation()-S.Transform.GetLocation());
+                const FVector NativeEdge=OrientationContinuation::NearestEdge(NativeLocal,FVector2D(Foundation->mWidth*.5,Foundation->mDepth*.5));
+                const FVector NativeFacing=Source.UnrotateVector(Native.GetUnitAxis(EAxis::X));
+                const double Flip=FVector::DotProduct(NativeFacing,NativeEdge)<0?180.0:0.0;
+                Solved=OrientationContinuation::SnapWallToFoundation(*Foundation,*Next,S.Transform,Hit,Flip,Scale,Aimed);
+            }
+            if(Solved) {
+                // Preserve an already-correct facing, but never its conflicting position.
+                if(S.Buildable->IsA<AFGBuildableWall>() && Native.GetUnitAxis(EAxis::Z).Equals(S.Transform.GetUnitAxis(EAxis::Z),.001))
+                    Aimed.SetRotation(Native.GetRotation());
+                Desired=Aimed;
+            }
+            return Solved;
+        }
+        if(!Solved && (H->IsA<AFGStackableStorageHologram>() || H->IsA<AFGPipeReservoirHologram>() || H->IsA<AFGStackablePoleHologram>())) {
+            const double StackHeight=Number(S.Buildable,TEXT("mStackingHeight"),Number(S.Buildable,TEXT("mStackHeight")));
+            const FVector Offset=Native.GetLocation()-S.Transform.GetLocation();
+            bool Recognized=false;
+            if(StackHeight>0) for(double Sign:{-1.0,1.0}) {
+                const FVector Step(0,0,Sign*StackHeight);
+                Recognized |= Offset.Equals(S.Transform.TransformVectorNoScale(Step),.5) || Offset.Equals(Step,.5);
+            }
+            if(Recognized) {
+                const FVector LocalNormal=S.Transform.InverseTransformVectorNoScale(Normal);
+                const FVector LocalHit=S.Transform.InverseTransformPosition(Hit.ImpactPoint);
+                const double Center=S.Buildable->GetCombinedClearanceBox().GetCenter().Z;
+                const double Sign=FMath::Abs(LocalNormal.Z)>.5 ? FMath::Sign(LocalNormal.Z) : (LocalHit.Z>=Center?1.0:-1.0);
+                Desired.SetLocation(S.Transform.TransformPosition(FVector(0,0,Sign*StackHeight)));
+                if(Native.GetUnitAxis(EAxis::Z).Equals(FVector::UpVector,.001)) {
+                    const FQuat Yaw=FRotator(0,S.Transform.Rotator().Yaw,0).Quaternion();
+                    Desired.SetRotation((S.Transform.GetRotation()*Yaw.Inverse()*Native.GetRotation()).GetNormalized());
+                }
+                Solved=true;
+            }
+        }
+        if(!Solved && C.Kind!=EKind::Foundation) {
+            // Correct orientation without orbiting a world-space attachment position around the support.
+            const FVector NativeUp=Native.GetUnitAxis(EAxis::Z);
+            const bool Aligned=NativeUp.Equals(S.Transform.GetUnitAxis(EAxis::Z),.001)
+                || (C.MountAxis==EAxis::X && FMath::Abs(FVector::DotProduct(Native.GetUnitAxis(EAxis::X),Normal))>.999)
+                || (C.Kind==EKind::Floor && NativeUp.Equals(Normal,.001));
+            if(Aligned) Solved=true;
+            else if(NativeUp.Equals(FVector::UpVector,.001)) {
+                const FQuat Upright=FRotator(0,S.Transform.Rotator().Yaw,0).Quaternion();
+                Desired.SetRotation((S.Transform.GetRotation()*Upright.Inverse()*Native.GetRotation()).GetNormalized());
+                const FVector Contact=Native.TransformPosition(C.Anchor);
+                Desired.SetLocation(Contact-Desired.GetRotation().RotateVector(C.Anchor*Scale));
+                Solved=true;
+            }
+        }
+        return Solved;
+    }
+
+    enum class EStructuralResult { NotApplicable, Solved, Rejected };
+
+    EStructuralResult SolveStructuralPlacement(const FSupport& S, const AFGBuildable* B,
+        const FHitResult& Hit, double Heading, const FVector& Scale, FTransform& Desired)
+    {
+        bool Solved=false;
+        if(const auto* Existing=Cast<AFGBuildableFoundation>(S.Buildable)) {
+            if(const auto* Next=Cast<AFGBuildableFoundation>(B)) {
+                // Ramps retain native placement rather than falling through to flat mounting.
+                if(FMath::Abs(Existing->mElevation)>.01 || FMath::Abs(Next->mElevation)>.01)
+                    return EStructuralResult::Rejected;
+                Solved=OrientationContinuation::ExtendFoundation(*Existing,*Next,S.Transform,Hit,Heading,Scale,Desired);
+            } else if(const auto* Wall=Cast<AFGBuildableWall>(B)) {
+                Solved=OrientationContinuation::SnapWallToFoundation(*Existing,*Wall,S.Transform,Hit,Heading,Scale,Desired);
+            }
+        } else if(const auto* ExistingWall=Cast<AFGBuildableWall>(S.Buildable)) {
+            if(const auto* Next=Cast<AFGBuildableWall>(B))
+                Solved=OrientationContinuation::ExtendWall(*ExistingWall,*Next,S.Transform,Hit,Heading,Scale,Desired);
+        }
+        return Solved ? EStructuralResult::Solved : EStructuralResult::NotApplicable;
+    }
+}
+
 bool Snap(AFGBuildableHologram* H,const FHitResult& Hit,bool NativeSnapped)
 {
     Prune();
@@ -228,84 +329,41 @@ bool Snap(AFGBuildableHologram* H,const FHitResult& Hit,bool NativeSnapped)
     FTransform Desired;bool Solved=false;
     const AFGBuildable* B=Default(H);
     const FVector Scale=H->GetActorScale3D();
-    // Native already handles socket compatibility and world-space attachment transforms.
-    // Structural adapters are only needed for native world-up/grid assumptions.
-    if(!Direct && NativeSnapped) {
-        const FTransform Native=H->GetActorTransform();
-        Desired=Native;
-        if(C.Kind==EKind::Socket || C.Kind==EKind::Beam) Solved=true;
-        if(const auto* Existing=Cast<AFGBuildableFoundation>(S.Buildable)) {
-            if(const auto* Next=Cast<AFGBuildableFoundation>(B); Next && FMath::Abs(Existing->mElevation)<.01 && FMath::Abs(Next->mElevation)<.01) {
-                const FVector ExistingHalf(Existing->mWidth*.5,Existing->mDepth*.5,Existing->mHeight*.5);
-                const FQuat Relative=S.Transform.GetRotation().Inverse()*Native.GetRotation();
-                const FVector Half(Next->mWidth*.5,Next->mDepth*.5,Next->mHeight*.5);
-                const FVector NextHalf=Relative.GetAxisX().GetAbs()*Half.X+Relative.GetAxisY().GetAbs()*Half.Y+Relative.GetAxisZ().GetAbs()*Half.Z;
-                FVector Local;
-                if(OrientationPlacementMath::NativeNeighbour(S.Transform,Native.GetLocation(),ExistingHalf,NextHalf,Local)) {
-                    Desired.SetLocation(S.Transform.TransformPosition(Local));
-                    Solved=true;
-                }
-            }
-        }
-        if(!Solved && (H->IsA<AFGStackableStorageHologram>() || H->IsA<AFGPipeReservoirHologram>() || H->IsA<AFGStackablePoleHologram>())) {
-            // Native stack intent, authored height: no world-up assumption and no clearance-height guess.
-            const double StackHeight=Number(S.Buildable,TEXT("mStackingHeight"),Number(S.Buildable,TEXT("mStackHeight")));
-            const FVector Offset=Native.GetLocation()-S.Transform.GetLocation();
-            if(StackHeight>0) for(double Sign:{-1.0,1.0}) {
-                const FVector Step(0,0,Sign*StackHeight);
-                if(Offset.Equals(S.Transform.TransformVectorNoScale(Step),.5) || Offset.Equals(Step,.5)) {
-                    Desired.SetLocation(S.Transform.TransformPosition(Step));
-                    const FQuat Q=Native.GetRotation();
-                    if(Q.GetUpVector().Equals(FVector::UpVector,.001)) {
-                        const FQuat Yaw=FRotator(0,S.Transform.Rotator().Yaw,0).Quaternion();
-                        Desired.SetRotation((S.Transform.GetRotation()*Yaw.Inverse()*Q).GetNormalized());
-                    }
-                    Solved=true;break;
-                }
-            }
-        }
-        if(!Solved && C.Kind!=EKind::Foundation) {
-            // Native attachment/socket transforms already carry full orientation; keep them.
-            const FVector NativeUp=Native.GetUnitAxis(EAxis::Z);
-            const bool Aligned=NativeUp.Equals(S.Transform.GetUnitAxis(EAxis::Z),.001)
-                || (C.MountAxis==EAxis::X && FMath::Abs(FVector::DotProduct(Native.GetUnitAxis(EAxis::X),Normal))>.999)
-                || (C.Kind==EKind::Floor && NativeUp.Equals(Normal,.001));
-            if(Aligned) Solved=true;
-            else if(NativeUp.Equals(FVector::UpVector,.001)) {
-                // Lift a world-upright native answer through the same support-local frame.
-                const FTransform Upright(FRotator(0,S.Transform.Rotator().Yaw,0),S.Transform.GetLocation());
-                Desired=Native.GetRelativeTransform(Upright)*S.Transform;
-                Solved=true;
-            }
-        }
-    }
+    const FVector LocalNormal=S.Transform.InverseTransformVectorNoScale(Normal);
+    const bool SurfaceMount=!Direct && (
+        (S.Buildable->IsA<AFGBuildableFoundation>() && (C.Ceiling?LocalNormal.Z<-.5:LocalNormal.Z>.5)
+            && (C.Kind==EKind::Machine || C.Kind==EKind::Floor))
+        || (S.Buildable->IsA<AFGBuildableWall>() && FMath::Abs(LocalNormal.X)>.5 && C.Kind==EKind::WallAttachment));
+    const FQuat NativeRotation=H->GetActorQuat();
+    if(!Direct && NativeSnapped && !SurfaceMount)
+        Solved=SolveNativePlacement(H,S,C,B,Hit,Normal,Scale,Desired);
     if(!Direct && !Solved) {
-        if(const auto* Existing=Cast<AFGBuildableFoundation>(S.Buildable)) {
-            if(const auto* Next=Cast<AFGBuildableFoundation>(B)) {
-                if(FMath::Abs(Existing->mElevation)>.01 || FMath::Abs(Next->mElevation)>.01) { Attachments.Remove(H);return false; }
-                Solved=OrientationContinuation::ExtendFoundation(*Existing,*Next,S.Transform,Hit,Heading,Scale,Desired);
-            } else if(const auto* Wall=Cast<AFGBuildableWall>(B)) {
-                Solved=OrientationContinuation::SnapWallToFoundation(*Existing,*Wall,S.Transform,Hit,Heading,Scale,Desired);
-            }
-        } else if(const auto* ExistingWall=Cast<AFGBuildableWall>(S.Buildable)) {
-            if(const auto* Next=Cast<AFGBuildableWall>(B))
-                Solved=OrientationContinuation::ExtendWall(*ExistingWall,*Next,S.Transform,Hit,Scale,Desired);
-        }
+        const auto Result=SolveStructuralPlacement(S,B,Hit,Heading,Scale,Desired);
+        if(Result==EStructuralResult::Rejected) { Attachments.Remove(H);return false; }
+        Solved=Result==EStructuralResult::Solved;
     }
-    if(!Solved && !Direct && !NativeSnapped) {
-        const bool Foundation=S.Buildable->IsA<AFGBuildableFoundation>();
-        const bool Wall=S.Buildable->IsA<AFGBuildableWall>();
-        const FVector LocalNormal=S.Transform.InverseTransformVectorNoScale(Normal);
-        const bool FloorMount=Foundation && (C.Ceiling?LocalNormal.Z<-.5:LocalNormal.Z>.5) && (C.Kind==EKind::Machine || C.Kind==EKind::Floor);
-        const bool WallMount=Wall && FMath::Abs(LocalNormal.X)>.5 && C.Kind==EKind::WallAttachment;
-        if(!FloorMount && !WallMount) { Attachments.Remove(H);return false; }
-    }
+    if(!Solved && !Direct && !NativeSnapped && !SurfaceMount) { Attachments.Remove(H);return false; }
     if(!Solved) {
         // A face of the cube or a tilted support is a full local construction frame.
         const FTransform Mount=Direct?Face.Plane:FTransform(OrientationGeometry::SurfaceBasis(Normal,S.Transform.GetRotation()),Hit.ImpactPoint);
         FQuat Spin=OrientationGeometry::HeadingRotation(FMath::RoundToInt(Heading));
         if(C.MountAxis==EAxis::X) Spin*=FQuat(FVector::RightVector,-HALF_PI);
         if(C.Ceiling) Spin*=FQuat(FVector::ForwardVector,PI);
+        if(SurfaceMount && NativeSnapped) {
+            // Native rotation already includes scroll; decode against the unscrolled mount frame.
+            FQuat Target=Mount.GetRotation();
+            if(C.MountAxis==EAxis::X) Target*=FQuat(FVector::RightVector,-HALF_PI);
+            if(C.Ceiling) Target*=FQuat(FVector::ForwardVector,PI);
+            Target.Normalize();
+            const FVector NativeAxis=(C.MountAxis==EAxis::X?NativeRotation.GetAxisX():NativeRotation.GetAxisZ());
+            const FVector TargetAxis=(C.MountAxis==EAxis::X?Target.GetAxisX():Target.GetAxisZ());
+            if(NativeAxis.Equals(TargetAxis,.001))
+                Spin=(Mount.GetRotation().Inverse()*NativeRotation).GetNormalized();
+            else if(NativeRotation.GetUpVector().Equals(FVector::UpVector,.001)) {
+                const FQuat Upright=FRotator(0,Target.Rotator().Yaw,0).Quaternion();
+                Spin=(Mount.GetRotation().Inverse()*Target*Upright.Inverse()*NativeRotation).GetNormalized();
+            }
+        }
         FVector Point=Mount.GetLocation();FVector Anchor=C.Anchor;
         if(Direct && !UOrientationBlockConfig::CenterBuildables(H->GetWorld())) {
             Point=Face.NearestCorner(Hit.ImpactPoint);

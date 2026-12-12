@@ -9,6 +9,8 @@
 #include "Buildables/FGBuildable.h"
 #include "UObject/UnrealType.h"
 
+bool VerifyPlacementRegression(UClass* FoundationClass, UClass* WallClass, const UClass* BlockClass);
+
 DEFINE_LOG_CATEGORY_STATIC(LogOrientationVerification, Log, All);
 
 bool UOrientationBlockAssetBuilder::VerifyGeometry()
@@ -107,8 +109,8 @@ bool UOrientationBlockAssetBuilder::VerifyGeometry()
         const FTransform Basis(Rotation,FVector(-4321,1234,567));
         FHitResult TiltHit=FlatHit;TiltHit.ImpactPoint=Basis.TransformPosition(HitPoint);TiltHit.ImpactNormal=Basis.TransformVectorNoScale(FlatHit.ImpactNormal);
         FTransform Flat,Tilt;
-        if(!Check(OrientationContinuation::ExtendWall(*Wall,*Wall,FTransform::Identity,FlatHit,FVector::OneVector,Flat)
-            && OrientationContinuation::ExtendWall(*Wall,*Wall,Basis,TiltHit,FVector::OneVector,Tilt)
+        if(!Check(OrientationContinuation::ExtendWall(*Wall,*Wall,FTransform::Identity,FlatHit,0,FVector::OneVector,Flat)
+            && OrientationContinuation::ExtendWall(*Wall,*Wall,Basis,TiltHit,0,FVector::OneVector,Tilt)
             && Tilt.Equals(Flat*Basis,.00001),TEXT("wall_continuation_covariance")))return false;
     }
     // Inspect actual authored buildables and hologram capability contracts, not only native type names.
@@ -167,6 +169,7 @@ bool UOrientationBlockAssetBuilder::VerifyGeometry()
         IFGUseableInterface::Execute_GetDependantHighPriorityReplicationActors(Block,Dependants);
         if(!Check(Dependants.IsEmpty(),TEXT("interaction_replication_default")))return false;
     }
+    if (!VerifyPlacementRegression(FC, WC, BlockClass)) return false;
     UE_LOG(LogOrientationVerification,Display,TEXT("OB_INTERACTION_PASS native_and_blueprint_updates=200"));
     UE_LOG(LogOrientationVerification,Display,TEXT("OB_GEOMETRY_PASS checks=%d"),Checks);
     return true;

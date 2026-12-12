@@ -1,3 +1,14 @@
+# 1.1.0
+
+- Improved snapping on rotated and inverted foundations: new pieces follow the aimed face and retain their orientation.
+- Walls follow the aimed edge when extending walls or attaching to foundations, while preserving facing flips.
+- Machines, wall outlets, lights and other supported surface-mounted objects follow the aimed local grid.
+- Stacking on rotated supports follows the aimed side and retains the building’s stacking height.
+- Fixed half-turn rotation when extending walls through the oriented snapping fallback.
+- Refactored placement handling and expanded automated regression coverage; native beam and socket attachment rules are preserved.
+
+Developed with AI assistance. No generative AI runs in-game.
+
 # 1.0.0 â€” First public release
 
 Build in new directions with Orientation Block: an adjustable construction cube with fine rotation, slope control and millimetre nudging.

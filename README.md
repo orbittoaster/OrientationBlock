@@ -4,6 +4,10 @@
 
 ![Orientation Block in action: an angled structure and the cube controls, including rotation, slope and millimetre offsets.](docs/images/OrientationBlock-gameplay.png)
 
+![Concrete arches and circular openings built with rotated pieces.](docs/images/OrientationBlock-arches.png)
+
+![Detail of a curved concrete entrance and doorway.](docs/images/OrientationBlock-doorway.png)
+
 The cube establishes a local building orientation. Continue snapping supported pieces to the structure you have placed, using that orientation as the reference. The structure does not depend on keeping the cube after placement.
 
 ## What you can do
@@ -55,7 +59,7 @@ The I/J/K/L bindings and the rotation/slope step sizes can be changed in **Mod C
 
 This mod was developed with AI assistance.
 
-The gameplay screenshot is an actual in-game capture supplied by the author, not an AI-generated scene. **The mod does not run generative AI in-game or connect to AI services.**
+The gameplay screenshots are actual in-game captures supplied by the author, not AI-generated scenes. **The mod does not run generative AI in-game or connect to AI services.**
 
 ## Network Activity Transparency
 
@@ -63,16 +67,20 @@ Orientation Block does not implement external network requests, telemetry, analy
 
 ## Credits
 
-**Author:** orbittoaster  
+**Author:** orbittoaster
+
 **Discord display name:** Begzy
+
+[Source code](https://github.com/orbittoaster/OrientationBlock) · [Report a bug](https://github.com/orbittoaster/OrientationBlock/issues)
 
 Released under the MIT license. The license notice is included with the distribution.
 
 When reporting a problem, include your game build, mod version, other snapping mods, the affected building and the steps needed to reproduce it. A screenshot or short clip helps.
 
+
 ## Source and building
 
-This repository contains the Orientation Block plugin source and authored Unreal assets for version 1.0.0. It does not contain the game, Unreal Engine, SML, build outputs or development logs.
+This repository contains the Orientation Block plugin source and authored Unreal assets for version 1.1.0. It does not contain the game, Unreal Engine, SML, build outputs or development logs.
 
 Use a Satisfactory modding starter project with game headers compatible with build 520140 and SML 3.12.1. The released client binaries were built with the Coffee Stain Unreal Engine 5.6.1 SDK revision 87. Players do not need these development tools.
 
