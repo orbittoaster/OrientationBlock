@@ -2,11 +2,13 @@
 
 **Build in new directions.** Use a small adjustable cube to start tilted foundations, horizontal walls and other supported builds in orientations the normal build tools do not readily provide.
 
-![Orientation Block in action: an angled structure and the cube controls, including rotation, slope and millimetre offsets.](docs/images/OrientationBlock-gameplay.png)
+**Now supports whole-blueprint snapping!** Place entire blueprints on Orientation Block faces or rotated foundations, with the whole build following the new orientation. The arrangement and relative rotations of everything inside are preserved. Use **Default blueprint build mode**; the blueprint attaches by its bottom-centre.
 
-![Concrete arches and circular openings built with rotated pieces.](docs/images/OrientationBlock-arches.png)
+![Orientation Block in action: an angled structure and the cube controls, including rotation, slope and millimetre offsets.](https://raw.githubusercontent.com/orbittoaster/OrientationBlock/main/docs/images/OrientationBlock-gameplay.png)
 
-![Detail of a curved concrete entrance and doorway.](docs/images/OrientationBlock-doorway.png)
+![Concrete arches and circular openings built with rotated pieces.](https://raw.githubusercontent.com/orbittoaster/OrientationBlock/main/docs/images/OrientationBlock-arches.png)
+
+![Detail of a curved concrete entrance and doorway.](https://raw.githubusercontent.com/orbittoaster/OrientationBlock/main/docs/images/OrientationBlock-doorway.png)
 
 The cube establishes a local building orientation. Continue snapping supported pieces to the structure you have placed, using that orientation as the reference. The structure does not depend on keeping the cube after placement.
 
@@ -52,7 +54,8 @@ The I/J/K/L bindings and the rotation/slope step sizes can be changed in **Mod C
 - Requires **Satisfactory Mod Loader 3.12.1 or a compatible later 3.x version**. Players do not need an Unreal SDK or development tools.
 - **Multiplayer has not been validated. No dedicated-server build is included.**
 - Power cables keep the game's native endpoint connection behavior. They are not rigid objects that attach to the cube.
-- Belts, pipes, rails, resource extractors, blueprint placement and other specialized systems keep their native placement rules. This is not a promise of arbitrary-angle support for every buildable or every other mod.
+- Belts, pipes, rails, resource extractors and other specialized systems keep their native placement rules. This is not a promise of arbitrary-angle support for every buildable or every other mod.
+- Whole-blueprint oriented placement supports cube faces and the top surface of rotated flat foundations in Default build mode. Native blueprint snapping and automatic-connection modes remain unchanged.
 - Compatibility with other mods that change snapping has not been exhaustively tested.
 
 ## AI Usage Transparency
@@ -80,7 +83,7 @@ When reporting a problem, include your game build, mod version, other snapping m
 
 ## Source and building
 
-This repository contains the Orientation Block plugin source and authored Unreal assets for version 1.1.0. It does not contain the game, Unreal Engine, SML, build outputs or development logs.
+This repository contains the Orientation Block plugin source and authored Unreal assets for version 1.2.0. It does not contain the game, Unreal Engine, SML, build outputs or development logs.
 
 Use a Satisfactory modding starter project with game headers compatible with build 520140 and SML 3.12.1. The released client binaries were built with the Coffee Stain Unreal Engine 5.6.1 SDK revision 87. Players do not need these development tools.
 

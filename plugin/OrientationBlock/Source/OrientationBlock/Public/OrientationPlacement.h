@@ -9,7 +9,7 @@ struct FOrientationBlockFace;
 // Local-frame placement and hologram lifecycle adapters.
 namespace OrientationPlacement
 {
-    enum class EKind : uint8 { Unsupported, Foundation, Wall, Beam, Floor, WallAttachment, Machine, Socket };
+    enum class EKind : uint8 { Unsupported, Foundation, Wall, Beam, Floor, WallAttachment, Machine, Socket, Blueprint };
     struct FCapability
     {
         EKind Kind = EKind::Unsupported;

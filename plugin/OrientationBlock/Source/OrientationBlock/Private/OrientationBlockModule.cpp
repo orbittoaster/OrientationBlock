@@ -3,6 +3,7 @@
 #include "Patching/NativeHookManager.h"
 #include "FGConstructDisqualifier.h"
 #include "Hologram/FGBeamHologram.h"
+#include "Hologram/FGBlueprintHologram.h"
 #include "Hologram/FGBuildableHologram.h"
 #include "Hologram/FGCeilingLightHologram.h"
 #include "Hologram/FGConveyorAttachmentHologram.h"
@@ -63,6 +64,9 @@ public:
         Snap14=SUBSCRIBE_METHOD_VIRTUAL(AFGFloodlightHologram::TrySnapToActor,GetMutableDefault<AFGFloodlightHologram>(),OnSnap);
         Snap15=SUBSCRIBE_METHOD_VIRTUAL(AFGStackablePoleHologram::TrySnapToActor,GetMutableDefault<AFGStackablePoleHologram>(),OnSnap);
         Snap16=SUBSCRIBE_METHOD_VIRTUAL(AFGStackableShelfHologram::TrySnapToActor,GetMutableDefault<AFGStackableShelfHologram>(),OnSnap);
+        BlueprintSnap=SUBSCRIBE_METHOD_VIRTUAL(AFGBlueprintHologram::TrySnapToActor,GetMutableDefault<AFGBlueprintHologram>(),OnSnap);
+        BlueprintHit=SUBSCRIBE_METHOD_VIRTUAL(AFGBlueprintHologram::IsValidHitResult,GetMutableDefault<AFGBlueprintHologram>(),OnHit);
+        BlueprintPost=SUBSCRIBE_METHOD_VIRTUAL_AFTER(AFGBlueprintHologram::PostHologramPlacement,GetMutableDefault<AFGBlueprintHologram>(),OnPost);
         Hit0=SUBSCRIBE_METHOD_VIRTUAL(AFGBuildableHologram::IsValidHitResult,GetMutableDefault<AFGBuildableHologram>(),OnHit);
         Hit1=SUBSCRIBE_METHOD_VIRTUAL(AFGBeamHologram::IsValidHitResult,GetMutableDefault<AFGBeamHologram>(),OnHit);
         Hit2=SUBSCRIBE_METHOD_VIRTUAL(AFGLadderHologram::IsValidHitResult,GetMutableDefault<AFGLadderHologram>(),OnHit);
@@ -81,6 +85,7 @@ public:
             [](auto& Scope,AFGHologram* H,UFGInventoryComponent* Inventory) {
                 auto* B=Cast<AFGBuildableHologram>(H);
                 if(!B || !OrientationPlacement::Prepare(B)) return;
+                if(B->IsA<AFGBlueprintHologram>()) return; // Keep native group validation.
                 const bool NeedsFloor=B->GetNeedsValidFloor();
                 B->SetNeedsValidFloor(false);
                 const auto* Previous=Validating;Validating=H;
@@ -110,6 +115,9 @@ public:
     virtual void ShutdownModule() override
     {
 #if !WITH_EDITOR
+        UNSUBSCRIBE_METHOD(AFGBlueprintHologram::TrySnapToActor,BlueprintSnap);
+        UNSUBSCRIBE_METHOD(AFGBlueprintHologram::IsValidHitResult,BlueprintHit);
+        UNSUBSCRIBE_METHOD(AFGBlueprintHologram::PostHologramPlacement,BlueprintPost);
         UNSUBSCRIBE_METHOD(AFGBuildableHologram::TrySnapToActor,Snap0);
         UNSUBSCRIBE_METHOD(AFGFoundationHologram::TrySnapToActor,Snap1);
         UNSUBSCRIBE_METHOD(AFGWallHologram::TrySnapToActor,Snap2);
@@ -149,6 +157,6 @@ public:
 #endif
     }
 private:
-    FDelegateHandle Snap0,Snap1,Snap2,Snap3,Snap4,Snap5,Snap6,Snap7,Snap8,Snap9,Snap10,Snap11,Snap12,Snap13,Snap14,Snap15,Snap16,Hit0,Hit1,Hit2,Hit3,Hit4,Hit5,Hit6,Hit7,Hit8,Hit9,Hit10,Post0,Post1,Post2,Validation,Support,Nudge,LightNudge;
+    FDelegateHandle BlueprintSnap,BlueprintHit,BlueprintPost,Snap0,Snap1,Snap2,Snap3,Snap4,Snap5,Snap6,Snap7,Snap8,Snap9,Snap10,Snap11,Snap12,Snap13,Snap14,Snap15,Snap16,Hit0,Hit1,Hit2,Hit3,Hit4,Hit5,Hit6,Hit7,Hit8,Hit9,Hit10,Post0,Post1,Post2,Validation,Support,Nudge,LightNudge;
 };
 IMPLEMENT_MODULE(FOrientationBlockModule,OrientationBlock)

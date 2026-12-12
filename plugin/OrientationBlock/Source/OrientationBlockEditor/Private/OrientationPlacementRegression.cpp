@@ -7,6 +7,7 @@
 #include "Hologram/FGBuildableHologram.h"
 #include "Hologram/FGGenericBuildableHologram.h"
 #include "Hologram/FGBeamHologram.h"
+#include "Hologram/FGBlueprintHologram.h"
 #include "FGBuildableBeam.h"
 #include "OrientationBlockActors.h"
 #include "OrientationPlacement.h"
@@ -227,6 +228,52 @@ bool VerifyPlacementRegression(UClass* FoundationClass, UClass* WallClass, const
         FTransform(FVector(800,0,0)),FHitResult(),FVector::OneVector,Rejected), TEXT("native_ramp_not_flattened"))) return false;
     Existing->mElevation = 0;
 
+    // Blueprint adapter integration: deliberately offset bounds and an internally rotated
+    // child catch root-origin assumptions and accidental flattening of the saved group.
+    auto* BH=World->SpawnActor<AFGBlueprintHologram>(AFGBlueprintHologram::StaticClass(),FTransform::Identity,Params);
+    Cleanup.Actors.Add(BH);
+    auto* BoundsProperty=FindFProperty<FObjectPropertyBase>(AFGBlueprintHologram::StaticClass(),TEXT("mBlueprintBoundsMesh"));
+    auto* CubeMesh=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
+    if(!Check(BH && BoundsProperty && CubeMesh,TEXT("blueprint_fixture"))) return false;
+    BH->mBlueprintDescriptor=NewObject<UFGBlueprintDescriptor>(BH);
+    auto* Bounds=NewObject<UStaticMeshComponent>(BH);
+    Bounds->SetupAttachment(BH->GetRootComponent());Bounds->SetStaticMesh(CubeMesh);Bounds->RegisterComponent();
+    BoundsProperty->SetObjectPropertyValue_InContainer(BH,Bounds);
+    auto* Child=NewObject<USceneComponent>(BH);
+    Child->SetupAttachment(BH->GetRootComponent());Child->RegisterComponent();
+    const FTransform ChildLocal(FRotator(45,23,11),FVector(173,-296,408));
+    Child->SetRelativeTransform(ChildLocal);
+    for(const FVector Offset:{FVector::ZeroVector,FVector(125,-275,350)}) {
+        Bounds->SetRelativeTransform(FTransform(FQuat::Identity,Offset,FVector(8,12,6)));
+        OrientationPlacement::FCapability Capability;
+        if(!Check(OrientationPlacement::Describe(BH,Capability)
+            && Capability.Kind==OrientationPlacement::EKind::Blueprint
+            && Capability.Anchor.Equals(Offset+FVector(0,0,-300),.001),TEXT("blueprint_offset_bottom_centre"))) return false;
+        for(const FRotator Rotation:Rotations) for(bool NativeSnapped:{false,true}) {
+            OrientationPlacement::Reset();
+            const FTransform Basis(Rotation,FVector(10000,20000,30000));Existing->SetActorTransform(Basis);
+            FHitResult Hit(Existing,nullptr,Basis.TransformPosition(FVector(137,-284,Half.Z)),Basis.GetUnitAxis(EAxis::Z));Hit.bBlockingHit=true;
+            BH->SetActorTransform(FTransform(FRotator(0,71,0),FVector(-1300,1450,680)));
+            if(!Check(OrientationPlacement::Snap(BH,Hit,NativeSnapped)
+                && BH->GetActorUpVector().Equals(Basis.GetUnitAxis(EAxis::Z),.0001)
+                && BH->GetActorTransform().TransformPosition(Capability.Anchor).Equals(Basis.TransformPosition(FVector(100,-300,Half.Z)),.001),
+                TEXT("blueprint_aimed_local_grid"))) return false;
+            if(!Check(Child->GetRelativeTransform().Equals(ChildLocal,.0001)
+                && Child->GetComponentTransform().Equals(ChildLocal*BH->GetActorTransform(),.001),TEXT("blueprint_child_transform_preserved"))) return false;
+        }
+    }
+    const FTransform Untouched(FRotator(0,27,0),FVector(123,456,789));
+    Existing->SetActorTransform(FTransform::Identity);BH->SetActorTransform(Untouched);
+    FHitResult FlatHit(Existing,nullptr,FVector(0,0,Half.Z),FVector::UpVector);FlatHit.bBlockingHit=true;
+    if(!Check(!OrientationPlacement::Snap(BH,FlatHit,true) && BH->GetActorTransform().Equals(Untouched),TEXT("blueprint_flat_native_unchanged"))) return false;
+    Existing->SetActorRotation(FRotator(90,0,0));
+    FHitResult SideHit(Existing,nullptr,Existing->GetActorLocation(),Existing->GetActorForwardVector());SideHit.bBlockingHit=true;
+    if(!Check(!OrientationPlacement::Snap(BH,SideHit,true),TEXT("blueprint_foundation_side_rejected"))) return false;
+    BoundsProperty->SetObjectPropertyValue_InContainer(BH,nullptr);
+    OrientationPlacement::FCapability MissingBounds;
+    if(!Check(!OrientationPlacement::Describe(BH,MissingBounds),TEXT("blueprint_unloaded_bounds_rejected"))) return false;
+    BoundsProperty->SetObjectPropertyValue_InContainer(BH,Bounds);
+
     auto* SlopeProperty = FindFProperty<FByteProperty>(AOrientationBlock::StaticClass(), TEXT("Slope"));
     if (!Check(SlopeProperty && SlopeProperty->HasAnyPropertyFlags(CPF_SaveGame), TEXT("slope_save_property"))) return false;
     for (int32 Angle=0; Angle<=45; ++Angle)
@@ -252,6 +299,12 @@ bool VerifyPlacementRegression(UClass* FoundationClass, UClass* WallClass, const
             FOrientationBlockFace Face;
             if (!Check(SaveBlock->GetPlacementFace(Hit,Face) && Face.Plane.GetUnitAxis(EAxis::Z).Equals(Hit.ImpactNormal,.00001)
                 && FMath::Abs(Face.Plane.InverseTransformPosition(Hit.ImpactPoint).Z)<.00001, TEXT("all_slope_faces"))) return false;
+            OrientationPlacement::Reset();BH->SetActorTransform(FTransform::Identity);
+            OrientationPlacement::FCapability BlueprintCapability;
+            if(!Check(OrientationPlacement::Describe(BH,BlueprintCapability) && OrientationPlacement::Snap(BH,Hit)
+                && BH->GetActorUpVector().Equals(Face.Plane.GetUnitAxis(EAxis::Z),.0001)
+                && BH->GetActorTransform().TransformPosition(BlueprintCapability.Anchor).Equals(Face.Plane.GetLocation(),.001),
+                TEXT("blueprint_cube_all_slope_faces"))) return false;
         }
     }
     UE_LOG(LogOrientationRegression, Display, TEXT("OB_PLACEMENT_REGRESSION_PASS checks=%d"), Checks);

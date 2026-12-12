@@ -35,6 +35,7 @@
 #include "Hologram/FGCeilingLightHologram.h"
 #include "Hologram/FGFloodlightHologram.h"
 #include "UObject/UnrealType.h"
+#include "Components/StaticMeshComponent.h"
 
 namespace OrientationPlacement
 {
@@ -45,6 +46,7 @@ namespace
     {
         TWeakObjectPtr<AActor> Support;
         TWeakObjectPtr<UClass> BuildClass;
+        TWeakObjectPtr<UObject> BlueprintDescriptor;
         TOptional<FLightweightBuildableInstanceRef> Instance;
         bool IsValid() const { return Instance.IsSet()?Instance->IsValid():Support.IsValid(); }
         FTransform Reference;
@@ -99,6 +101,21 @@ bool Continuing(const AFGHologram* H)
 
 bool Describe(const AFGHologram* H,FCapability& Out)
 {
+    if(const auto* Blueprint=Cast<AFGBlueprintHologram>(H)) {
+        Out=FCapability();
+        // Use the native bounds visualization in actor-local space. This includes the
+        // blueprint's origin offset without relying on private, non-reflected SDK fields.
+        const auto* Property=FindFProperty<FObjectPropertyBase>(AFGBlueprintHologram::StaticClass(),TEXT("mBlueprintBoundsMesh"));
+        const auto* Bounds=Property?Cast<UStaticMeshComponent>(Property->GetObjectPropertyValue_InContainer(Blueprint)):nullptr;
+        if(!Blueprint->mBlueprintDescriptor || !Bounds || !Bounds->GetStaticMesh()) return false;
+        const FTransform Local=Bounds->GetComponentTransform().GetRelativeTransform(Blueprint->GetActorTransform());
+        Out.Bounds=Bounds->CalcBounds(Local).GetBox();
+        if(!Out.Bounds.IsValid || Out.Bounds.Min.ContainsNaN() || Out.Bounds.Max.ContainsNaN()
+            || Out.Bounds.GetSize().GetMin()<=KINDA_SMALL_NUMBER) return false;
+        Out.Kind=EKind::Blueprint;
+        Out.Anchor=FVector(Out.Bounds.GetCenter().X,Out.Bounds.GetCenter().Y,Out.Bounds.Min.Z);
+        return true;
+    }
     return DescribeBuildable(H?Default(H):nullptr,H,Out);
 }
 
@@ -194,6 +211,16 @@ bool CanUseHit(const AFGHologram* H,const FHitResult& Hit)
 {
     FCapability C;FSupport S;
     if(!Describe(H,C)||C.Kind==EKind::Socket||!ResolveSupport(Hit,S)) return false;
+    if(const auto* Blueprint=Cast<AFGBlueprintHologram>(H)) {
+        // Proxy snapping and automatic-connection modes keep their native contracts.
+        const auto DefaultMode=Blueprint->GetDefaultBuildGunMode();
+        if(DefaultMode && !Blueprint->IsCurrentBuildMode(DefaultMode)) return false;
+        if(!Cast<AOrientationBlock>(Hit.GetActor())) {
+            const auto* Foundation=Cast<AFGBuildableFoundation>(S.Buildable);
+            if(!Foundation || FMath::Abs(Foundation->mElevation)>.01
+                || S.Transform.InverseTransformVectorNoScale(Hit.ImpactNormal).Z<.999) return false;
+        }
+    }
     if(const auto* Block=Cast<AOrientationBlock>(Hit.GetActor())) { FOrientationBlockFace Face;return Block->GetPlacementFace(Hit,Face); }
     // A non-block reference must be a real tilted buildable. No provenance dependency on a deleted cube.
     FCapability Reference;
@@ -203,7 +230,9 @@ bool CanUseHit(const AFGHologram* H,const FHitResult& Hit)
 bool HasAttachment(const AFGHologram* H)
 {
     const auto* A=Attachments.Find(const_cast<AFGHologram*>(H));
-    return A && A->IsValid() && A->BuildClass.Get()==H->GetBuildClass();
+    const auto* Blueprint=Cast<AFGBlueprintHologram>(H);
+    return A && A->IsValid() && A->BuildClass.Get()==H->GetBuildClass()
+        && (!Blueprint || A->BlueprintDescriptor.Get()==Blueprint->mBlueprintDescriptor);
 }
 
 namespace
@@ -323,17 +352,18 @@ bool Snap(AFGBuildableHologram* H,const FHitResult& Hit,bool NativeSnapped)
     if(Normal.IsNearlyZero()) { Attachments.Remove(H);return false; }
     const FTransform Plane=Direct?Face.Plane:FTransform(S.Transform.GetRotation(),S.Transform.GetLocation());
     auto& A=Attachments.FindOrAdd(H);
-    if(!SameReference(A,S,Plane,H)) A.InitialScroll=Scroll(H);
+    const auto* Blueprint=Cast<AFGBlueprintHologram>(H);
+    if(!SameReference(A,S,Plane,H) || (Blueprint && A.BlueprintDescriptor.Get()!=Blueprint->mBlueprintDescriptor)) A.InitialScroll=Scroll(H);
     const double Delta=FMath::FindDeltaAngleDegrees(A.InitialScroll,Scroll(H));
     const double Heading=C.Kind==EKind::Machine?Delta:FMath::RoundToDouble(Delta/90)*90;
     FTransform Desired;bool Solved=false;
     const AFGBuildable* B=Default(H);
     const FVector Scale=H->GetActorScale3D();
     const FVector LocalNormal=S.Transform.InverseTransformVectorNoScale(Normal);
-    const bool SurfaceMount=!Direct && (
+    const bool SurfaceMount=!Direct && (C.Kind==EKind::Blueprint || (
         (S.Buildable->IsA<AFGBuildableFoundation>() && (C.Ceiling?LocalNormal.Z<-.5:LocalNormal.Z>.5)
             && (C.Kind==EKind::Machine || C.Kind==EKind::Floor))
-        || (S.Buildable->IsA<AFGBuildableWall>() && FMath::Abs(LocalNormal.X)>.5 && C.Kind==EKind::WallAttachment));
+        || (S.Buildable->IsA<AFGBuildableWall>() && FMath::Abs(LocalNormal.X)>.5 && C.Kind==EKind::WallAttachment)));
     const FQuat NativeRotation=H->GetActorQuat();
     if(!Direct && NativeSnapped && !SurfaceMount)
         Solved=SolveNativePlacement(H,S,C,B,Hit,Normal,Scale,Desired);
@@ -349,7 +379,7 @@ bool Snap(AFGBuildableHologram* H,const FHitResult& Hit,bool NativeSnapped)
         FQuat Spin=OrientationGeometry::HeadingRotation(FMath::RoundToInt(Heading));
         if(C.MountAxis==EAxis::X) Spin*=FQuat(FVector::RightVector,-HALF_PI);
         if(C.Ceiling) Spin*=FQuat(FVector::ForwardVector,PI);
-        if(SurfaceMount && NativeSnapped) {
+        if(SurfaceMount && NativeSnapped && C.Kind!=EKind::Blueprint) {
             // Native rotation already includes scroll; decode against the unscrolled mount frame.
             FQuat Target=Mount.GetRotation();
             if(C.MountAxis==EAxis::X) Target*=FQuat(FVector::RightVector,-HALF_PI);
@@ -391,6 +421,7 @@ bool Snap(AFGBuildableHologram* H,const FHitResult& Hit,bool NativeSnapped)
     }
     if(Desired.ContainsNaN()) { Attachments.Remove(H);return false; }
     SetSupport(H,S);H->SetActorTransform(Desired,false,nullptr,ETeleportType::TeleportPhysics);
+    A.BlueprintDescriptor=Blueprint?Blueprint->mBlueprintDescriptor.Get():nullptr;
     A.Support=S.Actor;A.Instance=S.Instance;A.BuildClass=H->GetBuildClass();A.Reference=Plane;A.Pose=Desired;A.DirectBlock=Direct;A.UpdatedFrame=GFrameCounter;
     return true;
 }
